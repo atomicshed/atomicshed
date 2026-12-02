@@ -19,7 +19,7 @@
 
     .gallery {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
       gap: 18px;
     }
 
@@ -44,11 +44,11 @@
     }
 
     .video-button img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-	}
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
 
     .play-icon {
       position: absolute;
@@ -121,7 +121,7 @@
       body { margin: 12px; }
 
       .gallery {
-        grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
         gap: 12px;
       }
 
@@ -181,16 +181,22 @@
     const closeButton = document.getElementById("closeVideo");
     const folderURL = new URL("./", location.href);
 
-    // Extract the number and caption from names such as:
-    // "1 [foobar].jpg" or "2 [another caption].mp4"
+    // Accepts all of these:
+    // 1 [Caption].jpg / 1 [Caption].mp4
+    // 1 [].jpg       / 1 [].mp4
+    // 1.jpg          / 1.mp4
+    // Captions are optional; the leading number matches the files.
     function parseFilename(filename) {
-      const match = filename.match(/^\s*(\d+)\s*\[([^\]]+)\]\.(jpg|jpeg|mp4)$/i);
+      const match = filename.match(
+        /^\s*(\d+)(?:\s*\[([^\]]*)\])?\.(jpg|jpeg|mp4)$/i
+      );
 
       if (!match) return null;
 
       return {
         number: String(Number(match[1])),
-        caption: match[2].trim()
+        caption: (match[2] || "").trim(),
+        extension: match[3].toLowerCase()
       };
     }
 
@@ -211,7 +217,7 @@
 
       const playPromise = player.play();
 
-      // Request native fullscreen where supported. The overlay is the fallback.
+      // Request native fullscreen where supported; use the overlay otherwise.
       if (player.requestFullscreen) {
         player.requestFullscreen().catch(() => {});
       } else if (player.webkitEnterFullscreen) {
@@ -289,9 +295,9 @@
             filename: file.name
           };
 
-          if (/\.(jpe?g)$/i.test(file.name)) {
+          if (parsed.extension === "jpg" || parsed.extension === "jpeg") {
             thumbnails.set(parsed.number, entry);
-          } else if (/\.mp4$/i.test(file.name)) {
+          } else if (parsed.extension === "mp4") {
             videos.push(entry);
           }
         });
@@ -302,7 +308,7 @@
 
         if (videos.length === 0) {
           gallery.innerHTML =
-            '<p class="message">No matching MP4 videos found. Check the filename format, e.g. 1 [Caption].mp4.</p>';
+            '<p class="message">No MP4 videos found. Use filenames such as 1.mp4 or 1 [Caption].mp4.</p>';
           return;
         }
 
@@ -323,7 +329,10 @@
           const button = document.createElement("button");
           button.className = "video-button";
           button.type = "button";
-          button.setAttribute("aria-label", `Play ${videoFile.caption}`);
+          button.setAttribute(
+            "aria-label",
+            videoFile.caption ? `Play ${videoFile.caption}` : `Play video ${videoFile.number}`
+          );
 
           if (posterURL) {
             const image = document.createElement("img");
@@ -342,12 +351,16 @@
             openVideo(videoURL, posterURL);
           });
 
-          const caption = document.createElement("div");
-          caption.className = "name";
-          caption.textContent = videoFile.caption;
-
           item.appendChild(button);
-          item.appendChild(caption);
+
+          // Only add a caption element when a non-empty caption exists.
+          if (videoFile.caption) {
+            const caption = document.createElement("div");
+            caption.className = "name";
+            caption.textContent = videoFile.caption;
+            item.appendChild(caption);
+          }
+
           gallery.appendChild(item);
         });
       })
