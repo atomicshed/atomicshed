@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Video Gallery</title>
+
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 20px;
+      background: #f5f5f5;
+      color: #121212;
+      font-family: Arial, Helvetica, sans-serif;
+    }
+
+    h1 { margin: 0 0 20px; }
+
+    .gallery {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+      gap: 18px;
+    }
+
+    .item {
+      min-width: 0;
+      padding: 10px;
+      background: #fff;
+      border-radius: 8px;
+    }
+
+    .video-button {
+      position: relative;
+      display: block;
+      width: 100%;
+      padding: 0;
+      overflow: hidden;
+      border: 0;
+      border-radius: 5px;
+      background: #000;
+      cursor: pointer;
+      aspect-ratio: 16 / 9;
+    }
+
+    .video-button img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+
+    .play-icon {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      display: grid;
+      width: 58px;
+      height: 58px;
+      place-items: center;
+      border-radius: 50%;
+      background: rgb(0 0 0 / 65%);
+      color: #fff;
+      font-size: 25px;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+
+    .name {
+      margin-top: 8px;
+      font-size: 13px;
+      line-height: 1.4;
+      overflow-wrap: anywhere;
+    }
+
+    .message {
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    .video-overlay {
+      position: fixed;
+      z-index: 9999;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 56px 16px 16px;
+      background: rgb(0 0 0 / 96%);
+    }
+
+    .video-overlay.open { display: flex; }
+
+    .overlay-video {
+      display: block;
+      width: 100%;
+      height: 100%;
+      max-width: 1600px;
+      max-height: 100%;
+      object-fit: contain;
+      background: #000;
+    }
+
+    .close-button {
+      position: absolute;
+      z-index: 2;
+      top: 12px;
+      right: 16px;
+      width: 42px;
+      height: 42px;
+      border: 0;
+      border-radius: 50%;
+      background: #333;
+      color: #fff;
+      font-size: 28px;
+      line-height: 1;
+      cursor: pointer;
+    }
+
+    @media (max-width: 600px) {
+      body { margin: 12px; }
+
+      .gallery {
+        grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+        gap: 12px;
+      }
+
+      .video-overlay { padding: 52px 0 0; }
+
+      .overlay-video {
+        width: 100%;
+        height: auto;
+        max-height: 100%;
+      }
+
+      .close-button {
+        top: 6px;
+        right: 10px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <h1>Videos</h1>
+
+  <div id="gallery" class="gallery">
+    <p class="message">Loading videos…</p>
+  </div>
+
+  <div id="videoOverlay" class="video-overlay"
+       role="dialog" aria-modal="true" aria-label="Video player">
+    <button id="closeVideo" class="close-button" type="button"
+            aria-label="Close video">×</button>
+    <video id="overlayVideo" class="overlay-video" controls playsinline></video>
+  </div>
+
+  <script>
+    const USER = "atomicshed";
+    const REPO = "atomicshed";
+
+    // Find the folder containing this index.html page.
+    const folderPath = decodeURIComponent(
+      location.pathname
+        .replace(/\/index\.html$/, "")
+        .replace(/^\/|\/$/g, "")
+    );
+
+    const apiPath = folderPath
+      .split("/")
+      .filter(Boolean)
+      .map(encodeURIComponent)
+      .join("/");
+
+    const apiURL =
+      `https://api.github.com/repos/${USER}/${REPO}/contents/${apiPath}`;
+
+    const gallery = document.getElementById("gallery");
+    const overlay = document.getElementById("videoOverlay");
+    const player = document.getElementById("overlayVideo");
+    const closeButton = document.getElementById("closeVideo");
+    const folderURL = new URL("./", location.href);
+
+    // Extract the number and caption from names such as:
+    // "1 [foobar].jpg" or "2 [another caption].mp4"
+    function parseFilename(filename) {
+      const match = filename.match(/^\s*(\d+)\s*\[([^\]]+)\]\.(jpg|jpeg|mp4)$/i);
+
+      if (!match) return null;
+
+      return {
+        number: String(Number(match[1])),
+        caption: match[2].trim()
+      };
+    }
+
+    function openVideo(videoURL, posterURL) {
+      player.pause();
+      player.removeAttribute("src");
+      player.load();
+
+      if (posterURL) {
+        player.poster = posterURL;
+      } else {
+        player.removeAttribute("poster");
+      }
+
+      player.src = videoURL;
+      overlay.classList.add("open");
+      document.body.style.overflow = "hidden";
+
+      const playPromise = player.play();
+
+      // Request native fullscreen where supported. The overlay is the fallback.
+      if (player.requestFullscreen) {
+        player.requestFullscreen().catch(() => {});
+      } else if (player.webkitEnterFullscreen) {
+        try {
+          player.webkitEnterFullscreen();
+        } catch (error) {
+          // Keep using the in-page overlay.
+        }
+      }
+
+      if (playPromise && playPromise.catch) {
+        playPromise.catch(() => {
+          // Playback can be started using the visible controls.
+        });
+      }
+    }
+
+    function closeVideo() {
+      player.pause();
+
+      if (document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
+
+      if (player.webkitDisplayingFullscreen && player.webkitExitFullscreen) {
+        try {
+          player.webkitExitFullscreen();
+        } catch (error) {}
+      }
+
+      player.removeAttribute("src");
+      player.removeAttribute("poster");
+      player.load();
+
+      overlay.classList.remove("open");
+      document.body.style.overflow = "";
+    }
+
+    closeButton.addEventListener("click", closeVideo);
+
+    overlay.addEventListener("click", event => {
+      if (event.target === overlay) closeVideo();
+    });
+
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape" && overlay.classList.contains("open")) {
+        closeVideo();
+      }
+    });
+
+    fetch(apiURL)
+      .then(response => {
+        if (!response.ok) {
+          throw new Error(`GitHub API error: ${response.status}`);
+        }
+        return response.json();
+      })
+      .then(files => {
+        if (!Array.isArray(files)) {
+          throw new Error("GitHub did not return a folder listing.");
+        }
+
+        const thumbnails = new Map();
+        const videos = [];
+
+        files.forEach(file => {
+          if (file.type !== "file") return;
+
+          const parsed = parseFilename(file.name);
+          if (!parsed) return;
+
+          const entry = {
+            number: parsed.number,
+            caption: parsed.caption,
+            filename: file.name
+          };
+
+          if (/\.(jpe?g)$/i.test(file.name)) {
+            thumbnails.set(parsed.number, entry);
+          } else if (/\.mp4$/i.test(file.name)) {
+            videos.push(entry);
+          }
+        });
+
+        videos.sort((a, b) => Number(a.number) - Number(b.number));
+
+        gallery.replaceChildren();
+
+        if (videos.length === 0) {
+          gallery.innerHTML =
+            '<p class="message">No matching MP4 videos found. Check the filename format, e.g. 1 [Caption].mp4.</p>';
+          return;
+        }
+
+        videos.forEach(videoFile => {
+          const thumbnail = thumbnails.get(videoFile.number);
+          const videoURL = new URL(
+            encodeURIComponent(videoFile.filename),
+            folderURL
+          ).href;
+
+          const posterURL = thumbnail
+            ? new URL(encodeURIComponent(thumbnail.filename), folderURL).href
+            : "";
+
+          const item = document.createElement("div");
+          item.className = "item";
+
+          const button = document.createElement("button");
+          button.className = "video-button";
+          button.type = "button";
+          button.setAttribute("aria-label", `Play ${videoFile.caption}`);
+
+          if (posterURL) {
+            const image = document.createElement("img");
+            image.src = posterURL;
+            image.alt = "";
+            image.loading = "lazy";
+            button.appendChild(image);
+          }
+
+          const playIcon = document.createElement("span");
+          playIcon.className = "play-icon";
+          playIcon.textContent = "▶";
+          button.appendChild(playIcon);
+
+          button.addEventListener("click", () => {
+            openVideo(videoURL, posterURL);
+          });
+
+          const caption = document.createElement("div");
+          caption.className = "name";
+          caption.textContent = videoFile.caption;
+
+          item.appendChild(button);
+          item.appendChild(caption);
+          gallery.appendChild(item);
+        });
+      })
+      .catch(error => {
+        gallery.replaceChildren();
+
+        const message = document.createElement("p");
+        message.className = "message";
+        message.textContent =
+          `${error.message} Check that the repository is public and the repository name is correct.`;
+
+        gallery.appendChild(message);
+        console.error(error);
+      });
+  </script>
+</body>
+</html>
