@@ -1,66 +1,197 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Eddie Bell</title>
-<style>
-body{font-family:Arial,sans-serif;margin:20px;background:#f5f5f5}
-.gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:15px}
-img{width:100%;height:150px;object-fit:cover;border-radius:8px}
-.name{font-size:12px;margin-top:6px;word-break:break-word}
-</style>
-</head>
-<body>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Eddie Bell Video Gallery</title>
 
-<h1>Eddie Bell</h1>
-<div id="gallery" class="gallery"></div>
-
-<script>
-const USER = "atomicshed";
-const REPO = "atomicshed";
-
-// Folder containing this page
-const path = location.pathname
-  .replace(/\/index\.html$/, "")
-  .replace(/^\/|\/$/g, "");
-
-const api = `https://api.github.com/repos/${USER}/${REPO}/contents/${path}`;
-
-fetch(api)
-  .then(r => r.json())
-  .then(files => {
-    const gallery = document.getElementById("gallery");
-
-    if (!Array.isArray(files)) {
-      gallery.innerHTML = `<pre>${JSON.stringify(files, null, 2)}</pre>`;
-      return;
+  <style>
+    * {
+      box-sizing: border-box;
     }
-      
-files
-  .filter(f => /\.(jpe?g|png|gif|webp|svg|mp4)$/i.test(f.name))
-  .forEach(f => {
 
-    const imageURL = `${location.origin}/${path ? path + "/" : ""}${encodeURIComponent(f.name)}`;
+    body {
+      margin: 20px;
+      background: #f5f5f5;
+      color: #121212;
+      font-family: Arial, Helvetica, sans-serif;
+    }
 
-    // Remove everything up to and including the first "_"
-    // Then remove the file extension
-    const displayName = f.name
-      .replace(/^[^_]*_/, "")
-      .replace(/\.[^.]+$/, "");
+    h1 {
+      margin: 0 0 20px;
+    }
 
-    gallery.insertAdjacentHTML("beforeend", `
-      <div>
-        <a href="${imageURL}" target="_blank" rel="noopener">
-          <img src="${imageURL}" alt="${displayName}">
-        </a>
-        <div class="name">${displayName}</div>
-      </div>
-    `);
-  });
-  
-  });
-</script>
+    .gallery {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+      gap: 18px;
+    }
 
+    .item {
+      min-width: 0;
+      padding: 10px;
+      background: #fff;
+      border-radius: 8px;
+    }
+
+    .item video {
+      display: block;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      object-fit: contain;
+      background: #000;
+      border-radius: 5px;
+    }
+
+    .name {
+      margin-top: 8px;
+      font-size: 13px;
+      line-height: 1.4;
+      overflow-wrap: anywhere;
+    }
+
+    .message {
+      font-size: 14px;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+
+<body>
+  <h1>Eddie Bell</h1>
+
+  <div id="gallery" class="gallery">
+    <p class="message">Loading videos…</p>
+  </div>
+
+  <script>
+    const USER = "atomicshed";
+    const REPO = "atomicshed";
+
+    // Find the folder containing this index.html page.
+    const folderPath = decodeURIComponent(
+      location.pathname
+        .replace(/\/index\.html$/, "")
+        .replace(/^\/|\/$/g, "")
+    );
+
+    const apiPath = folderPath
+      .split("/")
+      .filter(Boolean)
+      .map(encodeURIComponent)
+      .join("/");
+
+    const apiURL =
+      `https://api.github.com/repos/${USER}/${REPO}/contents/${apiPath}`;
+
+    const gallery = document.getElementById("gallery");
+    const folderURL = new URL("./", location.href);
+
+    // Remove the numbering prefix and extension from a filename.
+    // Replace underscores with spaces for a readable caption.
+    function makeCaption(filename) {
+      return filename
+        .replace(/^[^_]*_/, "")
+        .replace(/\.[^.]+$/, "")
+        .replace(/_/g, " ");
+    }
+
+    fetch(apiURL)
+      .then(response => {
+        if (!response.ok) {
+          throw new Error(`GitHub API error: ${response.status}`);
+        }
+        return response.json();
+      })
+      .then(files => {
+        if (!Array.isArray(files)) {
+          throw new Error("GitHub did not return a folder listing.");
+        }
+
+        // Index JPEG files by filename (without extension), so each video
+        // can find its matching thumbnail.
+        const thumbnails = new Map();
+
+        files
+          .filter(file =>
+            file.type === "file" &&
+            /\.(jpe?g)$/i.test(file.name)
+          )
+          .forEach(file => {
+            const stem = file.name.replace(/\.[^.]+$/, "").toLowerCase();
+            thumbnails.set(stem, file.name);
+          });
+
+        const videos = files
+          .filter(file =>
+            file.type === "file" &&
+            /\.mp4$/i.test(file.name)
+          )
+          .sort((a, b) =>
+            a.name.localeCompare(b.name, undefined, {
+              numeric: true,
+              sensitivity: "base"
+            })
+          );
+
+        gallery.replaceChildren();
+
+        if (videos.length === 0) {
+          gallery.innerHTML =
+            '<p class="message">No MP4 videos found in this folder.</p>';
+          return;
+        }
+
+        videos.forEach(file => {
+          const videoStem = file.name
+            .replace(/\.mp4$/i, "")
+            .toLowerCase();
+
+          const thumbnailName = thumbnails.get(videoStem);
+          const videoURL = new URL(encodeURIComponent(file.name), folderURL);
+
+          const item = document.createElement("div");
+          item.className = "item";
+
+          const video = document.createElement("video");
+          video.controls = true;
+          video.preload = "metadata";
+          video.playsInline = true;
+
+          // Use the matching JPEG as the video's poster image.
+          if (thumbnailName) {
+            video.poster = new URL(
+              encodeURIComponent(thumbnailName),
+              folderURL
+            ).href;
+          }
+
+          const source = document.createElement("source");
+          source.src = videoURL.href;
+          source.type = "video/mp4";
+
+          video.appendChild(source);
+
+          const caption = document.createElement("div");
+          caption.className = "name";
+          caption.textContent = makeCaption(thumbnailName || file.name);
+
+          item.appendChild(video);
+          item.appendChild(caption);
+          gallery.appendChild(item);
+        });
+      })
+      .catch(error => {
+        gallery.replaceChildren();
+
+        const message = document.createElement("p");
+        message.className = "message";
+        message.textContent =
+          `${error.message} Check that the repository is public and the repository name is correct.`;
+
+        gallery.appendChild(message);
+        console.error(error);
+      });
+  </script>
 </body>
 </html>
